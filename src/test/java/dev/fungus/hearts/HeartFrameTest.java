@@ -1,6 +1,8 @@
 package dev.fungus.hearts;
 
 import com.mojang.blaze3d.vertex.PoseStack;
+import java.math.BigInteger;
+import net.minecraft.util.RandomSource;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -27,8 +29,8 @@ class HeartFrameTest {
 
     @Test void defaultFramesShowEveryHeartBeyondBothOldAndSliderCaps() {
         HeartFrame frame = frame(1001, 1001, 301, 1001, 0, true, HeartStyle.NORMAL, false, false, true);
-        assertEquals(501, frame.normalCount());
-        assertEquals(151, frame.absorptionCount());
+        assertEquals(501, frame.normalCount().intValueExact());
+        assertEquals(151, frame.absorptionCount().intValueExact());
         assertEquals(HeartStyle.NORMAL.slot(false, true, false), frame.layer(500, 2));
         assertEquals(HeartStyle.ABSORBING.slot(false, true, false), frame.layer(651, 2));
         CountingVertices output = new CountingVertices();
@@ -49,7 +51,7 @@ class HeartFrameTest {
     @Test void disablingAnimationsDisablesBlinkingJitterAndRegenerationBounce() {
         HeartFrame frame = frame(2, 20, 0, 20, 0, true, HeartStyle.NORMAL, true, false, false);
         assertFalse(frame.flashing());
-        for (int i = 0; i < frame.count(); i++) {
+        for (int i = 0; i < frame.count().intValueExact(); i++) {
             assertEquals(0, frame.offset(i));
             assertEquals(-1, frame.layer(i, 1));
         }
@@ -57,17 +59,17 @@ class HeartFrameTest {
 
     @Test void regenerationMovesOnlyTheSelectedRegularHeartAndHasTheVanillaRestPeriod() {
         HeartFrame frame = frame(20, 20, 4, 20, 3, false, HeartStyle.NORMAL, true, false, true);
-        for (int i = 0; i < frame.count(); i++) assertEquals(i == 3 ? -2 : 0, frame.offset(i));
+        for (int i = 0; i < frame.count().intValueExact(); i++) assertEquals(i == 3 ? -2 : 0, frame.offset(i));
         frame = frame(20, 20, 4, 20, 12, false, HeartStyle.NORMAL, true, false, true);
-        for (int i = 0; i < frame.count(); i++) assertEquals(0, frame.offset(i));
+        for (int i = 0; i < frame.count().intValueExact(); i++) assertEquals(0, frame.offset(i));
     }
 
     @Test void absorptionPreventsLowHealthJitterLikeTheVanillaHud() {
         HeartFrame protectedPlayer = frame(2, 20, 4, 2, 100, false, HeartStyle.NORMAL, false, false, true);
-        for (int i = 0; i < protectedPlayer.count(); i++) assertEquals(0, protectedPlayer.offset(i));
+        for (int i = 0; i < protectedPlayer.count().intValueExact(); i++) assertEquals(0, protectedPlayer.offset(i));
         HeartFrame low = frame(2, 20, 0, 2, 100, false, HeartStyle.NORMAL, false, false, true);
         boolean moved = false;
-        for (int i = 0; i < low.count(); i++) {
+        for (int i = 0; i < low.count().intValueExact(); i++) {
             assertTrue(low.offset(i) == 0 || low.offset(i) == 1);
             moved |= low.offset(i) == 1;
         }
@@ -96,7 +98,7 @@ class HeartFrameTest {
                         CountingVertices output = new CountingVertices();
                         frame.render(new PoseStack().last(), output);
                         int expected = 0;
-                        for (int i = 0; i < frame.count(); i++) {
+                        for (int i = 0; i < frame.count().intValueExact(); i++) {
                             for (int layer = 0; layer < 3; layer++) if (frame.layer(i, layer) >= 0) expected += 4;
                         }
                         assertEquals(expected, output.vertices);
@@ -114,5 +116,71 @@ class HeartFrameTest {
         CountingVertices output = new CountingVertices();
         worst.render(new PoseStack().last(), output);
         assertEquals(320, output.vertices);
+    }
+
+    @Test void finiteNormalPoolFillsCompletelyAndFiniteAbsorptionUsesItsCapacity() {
+        int redFull = HeartStyle.NORMAL.slot(false, false, false);
+        int redHalf = HeartStyle.NORMAL.slot(false, true, false);
+        HeartFrame full = limited(20, 8, 8);
+        HeartFrame damaged = limited(19, 4, 8);
+        assertEquals(3, full.normalCount().intValueExact());
+        assertEquals(redFull, full.layer(2, 2));
+        assertEquals(redHalf, damaged.layer(2, 2));
+        assertEquals(2, full.absorptionCount().intValueExact());
+        assertEquals(1, damaged.absorptionCount().intValueExact());
+        HeartFrame noCapacity = limited(20, 3, 0);
+        assertEquals(2, noCapacity.absorptionCount().intValueExact());
+        assertEquals(HeartStyle.ABSORBING.slot(false, true, false), noCapacity.layer(4, 2));
+        assertEquals(full.absorptionCount(), limited(20, 80, 0).absorptionCount());
+    }
+
+    @Test void onlyCompressedNormalHeartsShowFractionalDamageAtTheTopOfThePool() {
+        int redFull = HeartStyle.NORMAL.slot(false, false, false);
+        int redHalf = HeartStyle.NORMAL.slot(false, true, false);
+        int redHalfBlink = HeartStyle.NORMAL.slot(false, true, true);
+        HeartFrame compressed = new HeartFrame(19.5f, 20, 0, 19.5f, 0, true,
+                HeartStyle.NORMAL, false, false, true, 1, PALETTE, 3, 0, -1);
+        assertEquals(redHalf, compressed.layer(2, 2));
+        assertEquals(redHalfBlink, compressed.layer(2, 1));
+        assertEquals(redFull, limited(20, 0, 0).layer(2, 2));
+        HeartFrame exactLimit = new HeartFrame(19.5f, 20, 0, 19.5f, 0, false,
+                HeartStyle.NORMAL, false, false, true, 1, PALETTE, 10, 0, -1);
+        assertEquals(redFull, exactLimit.layer(9, 2));
+        HeartFrame unlimited = frame(19.5f, 20, 0, 19.5f, 0, false, HeartStyle.NORMAL, false, false, true);
+        assertEquals(redFull, unlimited.layer(9, 2));
+    }
+
+    private HeartFrame limited(float health, float absorption, float capacity) {
+        return new HeartFrame(health, 20, absorption, capacity, 20, 0, false,
+                HeartStyle.NORMAL, false, false, true, 1, PALETTE, 3, 2, -1);
+    }
+
+    @Test void unlimitedCountsTheFullFiniteFloatRangeAndKeepsTheFinalHalfHeart() {
+        HeartFrame overOldCap = frame(1_000_001, 1_000_001, 1_000_003, 0, 0,
+                false, HeartStyle.NORMAL, false, false, false);
+        assertEquals(500_001, overOldCap.normalCount().intValueExact());
+        assertEquals(500_002, overOldCap.absorptionCount().intValueExact());
+        assertEquals(HeartStyle.NORMAL.slot(false, true, false), overOldCap.layer(500_000, 2));
+        assertEquals(HeartStyle.ABSORBING.slot(false, true, false), overOldCap.layer(1_000_002, 2));
+
+        BigInteger onePool = BigInteger.valueOf(0xFFFFFF).shiftLeft(103);
+        HeartFrame wide = frame(Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE, 1, 0,
+                false, HeartStyle.NORMAL, false, false, false);
+        assertEquals(onePool, wide.normalCount());
+        assertEquals(onePool, wide.absorptionCount());
+        assertEquals(onePool.shiftLeft(1), wide.count());
+        HeartFrame oddTotal = frame(1, Float.MAX_VALUE, 1, 0, 0,
+                false, HeartStyle.NORMAL, false, false, false);
+        assertEquals(onePool.add(BigInteger.ONE), oddTotal.count());
+    }
+
+    @Test void jitterMatchesMinecraftWhenSeekingPastHiddenRows() {
+        RandomSource vanilla = RandomSource.create(1337);
+        for (int i = 0; i < 500_000; i++) vanilla.nextInt(2);
+        long state = HeartJitter.after(1337, 500_000);
+        for (int i = 0; i < 40; i++) {
+            state = HeartJitter.next(state);
+            assertEquals(vanilla.nextInt(2), HeartJitter.bit(state));
+        }
     }
 }

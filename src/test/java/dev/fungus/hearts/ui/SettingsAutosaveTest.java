@@ -77,4 +77,35 @@ class SettingsAutosaveTest {
         save.tick(200300);
         assertEquals(3, attempts.get());
     }
+
+    @Test void discardRestoresTheLastSuccessfulSaveInPlaceAndClearsPendingWrites() throws Exception {
+        HeartConfig draft = new HeartConfig();
+        Path file = directory.resolve("settings.json");
+        ConfigStore store = new ConfigStore(file);
+        AtomicInteger attempts = new AtomicInteger();
+        SettingsAutosave save = new SettingsAutosave(draft, config -> {
+            try {
+                attempts.incrementAndGet();
+                store.save(config);
+                return true;
+            } catch (java.io.IOException expected) { return false; }
+        });
+        draft.distance = 42;
+        draft.setEntityEnabled("minecraft:cow", true);
+        save.changed(0);
+        assertTrue(save.flush());
+        java.nio.file.Files.delete(file);
+        java.nio.file.Files.createDirectory(file);
+        draft.distance = 24;
+        draft.setEntityEnabled("minecraft:cow", false);
+        save.changed(1);
+        assertFalse(save.flush());
+        save.discard();
+        assertEquals(42, draft.distance);
+        assertTrue(draft.entityEnabled("minecraft:cow"));
+        assertFalse(save.failed());
+        assertTrue(save.flush());
+        save.tick(1000);
+        assertEquals(2, attempts.get());
+    }
 }

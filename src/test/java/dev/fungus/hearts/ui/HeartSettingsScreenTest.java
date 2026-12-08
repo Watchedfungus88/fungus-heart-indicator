@@ -2,14 +2,19 @@ package dev.fungus.hearts.ui;
 
 import dev.fungus.hearts.HeartConfig;
 import java.util.concurrent.atomic.AtomicInteger;
+import net.minecraft.client.InputType;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.components.AbstractContainerWidget;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.screens.ConfirmScreen;
 import net.minecraft.client.gui.screens.Screen;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.input.MouseButtonInfo;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
@@ -136,20 +141,63 @@ class HeartSettingsScreenTest {
         verify(minecraft).setScreenAndShow(null);
     }
 
-    @Test void saveFailureKeepsTheScreenOpenAndEscapeRetries() {
+    @Test void shortSettingsPageScrollsToTheSameControlsWithMouseAndKeyboard() {
         Minecraft minecraft = mock(Minecraft.class);
+        when(minecraft.getLastInputType()).thenReturn(InputType.KEYBOARD_TAB);
+        HeartSettingsScreen screen = new HeartSettingsScreen(minecraft, null, new HeartConfig(), config -> true);
+        screen.resize(250, 150);
+        assertEquals(1, screen.children().size());
+        AbstractContainerWidget panel = (AbstractContainerWidget) screen.children().getFirst();
+        Button entities = (Button) panel.children().getLast();
+        assertEquals(8, panel.children().size());
+        assertTrue(entities.getBottom() > panel.getBottom());
+        assertTrue(screen.mouseScrolled(125, 80, 0, -100));
+        assertTrue(entities.getBottom() <= panel.getBottom());
+        assertTrue(entities.getRight() <= screen.width);
+        assertTrue(screen.mouseScrolled(125, 80, 0, 100));
+        panel.setFocused(entities);
+        assertTrue(entities.getBottom() <= panel.getBottom());
+    }
+
+    @Test void saveFailureOffersExplicitRetryAndEscapeDoesNotDiscard() throws Exception {
+        Minecraft minecraft = mock(Minecraft.class);
+        when(minecraft.getLastInputType()).thenReturn(InputType.MOUSE);
+        when(minecraft.getNarrator()).thenReturn(mock(net.minecraft.client.GameNarrator.class));
+        var font = Minecraft.class.getField("font");
+        font.setAccessible(true);
+        font.set(minecraft, mock(Font.class));
         Screen parent = mock(Screen.class);
         AtomicInteger attempts = new AtomicInteger();
-        HeartSettingsScreen screen = new HeartSettingsScreen(minecraft, parent, new HeartConfig(),
-                config -> attempts.incrementAndGet() > 1);
+        HeartConfig draft = new HeartConfig();
+        HeartSettingsScreen screen = new HeartSettingsScreen(minecraft, parent, draft,
+                config -> attempts.incrementAndGet() > 2);
         screen.width = 320;
         screen.height = 240;
         screen.init();
         ((Button) screen.children().getFirst()).onPress(new KeyEvent(InputConstants.KEY_RETURN, 0, 0));
-        screen.keyPressed(new KeyEvent(InputConstants.KEY_ESCAPE, 0, 0));
-        verify(minecraft, never()).setScreenAndShow(parent);
-        screen.keyPressed(new KeyEvent(InputConstants.KEY_ESCAPE, 0, 0));
-        verify(minecraft).setScreenAndShow(parent);
-        assertEquals(2, attempts.get());
+        KeyEvent escape = new KeyEvent(InputConstants.KEY_ESCAPE, 0, 0);
+        try (var instance = mockStatic(Minecraft.class)) {
+            instance.when(Minecraft::getInstance).thenReturn(minecraft);
+            assertTrue(screen.keyPressed(escape));
+            ArgumentCaptor<Screen> opened = ArgumentCaptor.forClass(Screen.class);
+            verify(minecraft).setScreenAndShow(opened.capture());
+            ConfirmScreen recovery = assertInstanceOf(ConfirmScreen.class, opened.getValue());
+            assertTrue(recovery.keyPressed(escape));
+            verify(minecraft).setScreenAndShow(screen);
+            assertFalse(draft.enabled);
+            assertEquals(1, attempts.get());
+
+            screen.onClose();
+            verify(minecraft, times(3)).setScreenAndShow(opened.capture());
+            recovery = assertInstanceOf(ConfirmScreen.class, opened.getValue());
+            recovery.init(250, 150);
+            Button retry = recovery.children().stream().filter(Button.class::isInstance)
+                    .map(Button.class::cast).findFirst().orElseThrow();
+            assertEquals(net.minecraft.network.chat.Component.translatable("fungus_hearts.retry"), retry.getMessage());
+            assertTrue(retry.getX() >= 0 && retry.getBottom() <= recovery.height);
+            retry.onPress(new KeyEvent(InputConstants.KEY_RETURN, 0, 0));
+            verify(minecraft).setScreenAndShow(parent);
+            assertEquals(3, attempts.get());
+        }
     }
 }

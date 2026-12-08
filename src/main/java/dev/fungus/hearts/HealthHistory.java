@@ -1,8 +1,8 @@
 package dev.fungus.hearts;
 
 public final class HealthHistory {
-    private int health = -1;
-    private int displayed;
+    private float health = -1;
+    private float displayed;
     private float maximum;
     private double lastSeen;
     private double displayedAt;
@@ -13,9 +13,11 @@ public final class HealthHistory {
     }
 
     public void update(float next, float max, double time, boolean invulnerable) {
-        int rounded = (int) Math.ceil(HeartLayout.finiteHealth(next));
+        float points = HeartLayout.finiteHealth(next);
+        float rounded = (float) Math.ceil(points);
         if (health < 0 || max != maximum || time < lastSeen || time - lastSeen > 20) {
-            health = displayed = rounded;
+            health = rounded;
+            displayed = points;
             displayedAt = time;
             blinkUntil = time - 100;
         } else {
@@ -27,7 +29,7 @@ public final class HealthHistory {
                 blinkUntil = time + 10;
             }
             if (time - displayedAt > 20) {
-                displayed = rounded;
+                displayed = points;
                 displayedAt = time;
             }
             health = rounded;
@@ -36,7 +38,7 @@ public final class HealthHistory {
         lastSeen = time;
     }
 
-    public int previous() { return displayed; }
+    public float previous() { return displayed; }
 
     public boolean flashing(double time) {
         int remaining = (int) Math.ceil(blinkUntil - time);

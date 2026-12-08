@@ -34,7 +34,6 @@ public final class ConfigStore {
         Path temporary = Files.createTempFile(path.toAbsolutePath().getParent(), "fungus-hearts-", ".tmp");
         try {
             Files.writeString(temporary, GSON.toJson(config.copy()) + "\n", StandardCharsets.UTF_8);
-            // force the temporary file before replacing the live config
             try (FileChannel channel = FileChannel.open(temporary, StandardOpenOption.WRITE)) {
                 channel.force(true);
             }

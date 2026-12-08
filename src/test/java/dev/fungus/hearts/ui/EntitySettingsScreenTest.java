@@ -9,6 +9,8 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.screens.ConfirmScreen;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -27,6 +29,7 @@ class EntitySettingsScreenTest {
         currentClient = mockStatic(Minecraft.class);
         currentClient.when(Minecraft::getInstance).thenReturn(client);
         when(client.getLastInputType()).thenReturn(net.minecraft.client.InputType.KEYBOARD_TAB);
+        when(client.getNarrator()).thenReturn(mock(net.minecraft.client.GameNarrator.class));
         Font font = mock(Font.class);
         when(font.plainSubstrByWidth(anyString(), anyInt())).thenAnswer(call -> call.getArgument(0));
         when(font.plainSubstrByWidth(anyString(), anyInt(), anyBoolean())).thenAnswer(call -> call.getArgument(0));
@@ -114,6 +117,31 @@ class EntitySettingsScreenTest {
         verify(client).setScreenAndShow(null);
     }
 
+    @Test void veryShortScreensKeepSearchRowsAndNavigationSeparateAndUsable() throws Exception {
+        Minecraft client = client();
+        HeartConfig draft = new HeartConfig();
+        EntitySettingsScreen screen = screen(client, draft, new SettingsAutosave(draft, config -> true), choices(2));
+        for (int height : new int[] {64, 72, 80, 89, 90, 100}) {
+            screen.resize(250, height);
+            EditBox search = (EditBox) screen.children().getFirst();
+            Button row = row(screen, 0);
+            assertTrue(search.getBottom() < row.getY(), "height " + height);
+            for (var label : List.of(net.minecraft.network.chat.Component.literal("<"),
+                    net.minecraft.network.chat.Component.literal(">"), net.minecraft.network.chat.CommonComponents.GUI_BACK)) {
+                Button navigation = button(screen, label);
+                assertTrue(row.getBottom() < navigation.getY(), "height " + height);
+                assertTrue(navigation.getBottom() <= height);
+            }
+        }
+        screen.resize(250, 80);
+        press(button(screen, net.minecraft.network.chat.Component.literal(">")));
+        assertTrue(row(screen, 0).getMessage().getString().startsWith("Cow:"));
+        press(row(screen, 0));
+        assertTrue(draft.entityEnabled("minecraft:cow"));
+        press(button(screen, net.minecraft.network.chat.CommonComponents.GUI_BACK));
+        verify(client).setScreenAndShow(null);
+    }
+
     @Test void nativeMouseWheelAndPageButtonsReachEntitiesBeyondTheFirstPage() throws Exception {
         Minecraft client = client();
         HeartConfig draft = new HeartConfig();
@@ -143,24 +171,53 @@ class EntitySettingsScreenTest {
         assertTrue(draft.entityEnabled("minecraft:cow"));
     }
 
-    @Test void saveFailureKeepsEntityScreenOpenAndRetryDoesNotLoseSelection() throws Exception {
+    @Test void entitySaveFailureCanDiscardBackToTheMainPageWithoutResavingEdits() throws Exception {
         Minecraft client = client();
         HeartConfig draft = new HeartConfig();
         AtomicInteger attempts = new AtomicInteger();
-        SettingsAutosave autosave = new SettingsAutosave(draft, config -> attempts.incrementAndGet() > 1);
-        EntitySettingsScreen screen = screen(client, draft, autosave, choices(0));
-        assertFalse(screen.saveFailed());
+        HeartSettingsScreen parent = new HeartSettingsScreen(client, null, draft, config -> {
+            attempts.incrementAndGet();
+            return false;
+        });
+        SettingsAutosave autosave = parent.autosave();
+        parent.resize(320, 240);
+        press((Button) parent.children().getFirst());
+        try (var registered = mockStatic(EntitySelection.class)) {
+            registered.when(EntitySelection::registered).thenReturn(choices(0));
+            press((Button) parent.children().getLast());
+        }
+        parent.removed();
+        ArgumentCaptor<Screen> opened = ArgumentCaptor.forClass(Screen.class);
+        verify(client).setScreenAndShow(opened.capture());
+        EntitySettingsScreen screen = assertInstanceOf(EntitySettingsScreen.class, opened.getValue());
+        screen.resize(240, 100);
+        assertTrue(screen.saveFailed());
+        assertFalse(draft.enabled);
         press(row(screen, 0));
         assertFalse(draft.entityEnabled("minecraft:player"));
         Button back = button(screen, net.minecraft.network.chat.CommonComponents.GUI_BACK);
+        Button previous = button(screen, net.minecraft.network.chat.Component.literal("<"));
+        Button next = button(screen, net.minecraft.network.chat.Component.literal(">"));
+        assertTrue(row(screen, 0).getBottom() < previous.getY());
+        assertTrue(previous.getRight() < screen.pageLabelX() && screen.pageLabelX() < next.getX());
+        assertTrue(next.getRight() < back.getX() && back.getRight() <= screen.width);
+        assertTrue(back.getBottom() <= screen.height - 12);
         press(back);
-        verify(client, never()).setScreenAndShow(any());
+        verify(client, never()).setScreenAndShow(parent);
         assertTrue(autosave.failed());
         assertTrue(screen.saveFailed());
-        press(back);
+        verify(client, times(2)).setScreenAndShow(opened.capture());
+        ConfirmScreen recovery = assertInstanceOf(ConfirmScreen.class, opened.getValue());
+        recovery.init(240, 100);
+        Button discard = (Button) recovery.children().getLast();
+        assertEquals(net.minecraft.network.chat.Component.translatable("fungus_hearts.discard_exit"), discard.getMessage());
+        assertTrue(discard.getRight() <= recovery.width && discard.getBottom() <= recovery.height);
+        press(discard);
         assertFalse(screen.saveFailed());
-        assertFalse(draft.entityEnabled("minecraft:player"));
-        verify(client).setScreenAndShow(null);
+        assertTrue(draft.enabled);
+        assertTrue(draft.entityEnabled("minecraft:player"));
+        verify(client).setScreenAndShow(parent);
+        parent.onClose();
         assertEquals(2, attempts.get());
     }
 
@@ -180,6 +237,7 @@ class EntitySettingsScreenTest {
             press((Button) parent.children().getFirst());
             press((Button) parent.children().getLast());
         }
+        parent.removed();
         assertEquals(1, writes.get());
         ArgumentCaptor<net.minecraft.client.gui.screens.Screen> opened =
                 ArgumentCaptor.forClass(net.minecraft.client.gui.screens.Screen.class);

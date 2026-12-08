@@ -1,5 +1,6 @@
 package dev.fungus.hearts;
 
+import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
 import org.joml.Quaternionf;
 import net.minecraft.client.Minecraft;
@@ -26,6 +27,7 @@ public final class HeartPlatform {
     public static boolean hidden(Minecraft client) { return client.gui.hud.isHidden(); }
     public static boolean hasScreen(Minecraft client) { return client.gui.screen() != null; }
     public static boolean invulnerable(LivingEntity entity) { return entity.invulnerableTime > 0; }
+    public static boolean zeroToOneDepth() { return RenderSystem.getDevice().getDeviceInfo().isZZeroToOne(); }
     public static double nameRange(AbstractClientPlayer player) {
         return player.getAttributeValue(Attributes.NAME_TAG_DISTANCE);
     }

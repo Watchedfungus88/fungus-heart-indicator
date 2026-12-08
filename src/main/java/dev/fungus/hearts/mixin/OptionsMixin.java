@@ -16,7 +16,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public abstract class OptionsMixin {
     @Shadow @Final @Mutable private KeyMapping[] keyMappings;
 
-    // register before options.txt is read so the player's binding survives a restart
     @Inject(method = "load", at = @At("HEAD"))
     private void fungus$addSettingsKey(CallbackInfo callback) {
         if (Arrays.stream(keyMappings).noneMatch(key -> key == HeartIndicator.OPEN_SETTINGS)) {

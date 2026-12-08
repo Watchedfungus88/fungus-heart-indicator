@@ -34,7 +34,6 @@ public final class HeartSprites {
             float u0 = anchor.getU0(), v0 = anchor.getV0();
             float u1 = anchor.getU1(), v1 = anchor.getV1();
 
-            // the anchor changes when the atlas is rebuilt
             if (palette == null || palette.anchor != anchor
                     || anchorU0 != u0 || anchorV0 != v0 || anchorU1 != u1 || anchorV1 != v1) {
                 float[] coordinates = new float[IDS.length * 4];

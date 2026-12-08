@@ -14,7 +14,6 @@ public final class HeartIndicator implements ClientModInitializer {
     public static final Logger LOGGER = LoggerFactory.getLogger("fungus_heart_indicator");
     private static final ConfigStore STORE = new ConfigStore(
             FabricLoader.getInstance().getConfigDir().resolve("fungus-heart-indicator.json"));
-    // opens the settings without requiring an optional menu mod
     public static final KeyMapping OPEN_SETTINGS = new KeyMapping(
             "key.fungus_heart_indicator.settings", InputConstants.KEY_H,
             KeyMapping.Category.register(Identifier.withDefaultNamespace("fungus_heart_indicator")));
