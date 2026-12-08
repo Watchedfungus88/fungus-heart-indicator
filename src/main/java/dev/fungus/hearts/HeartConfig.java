@@ -44,15 +44,19 @@ public final class HeartConfig {
 
     public HeartConfig copy() {
         HeartConfig result = new HeartConfig();
-        result.enabled = enabled;
-        result.animations = animations;
-        result.showSelf = showSelf;
-        result.distance = distance;
-        result.normalHeartLimit = normalHeartLimit;
-        result.absorptionHeartLimit = absorptionHeartLimit;
-        result.scale = scale;
-        result.entities = entities == null ? null : new HashSet<>(entities);
+        result.copyFrom(this);
         result.normalize();
         return result;
+    }
+
+    public void copyFrom(HeartConfig source) {
+        enabled = source.enabled;
+        animations = source.animations;
+        showSelf = source.showSelf;
+        distance = source.distance;
+        normalHeartLimit = source.normalHeartLimit;
+        absorptionHeartLimit = source.absorptionHeartLimit;
+        scale = source.scale;
+        entities = source.entities == null ? null : new HashSet<>(source.entities);
     }
 }

@@ -47,9 +47,9 @@ class HealthHistoryTest {
         assertEquals((20 - 4) / 3 % 2 == 1, history.flashing(5));
         history.update(10.5f, 20, 20);
         history.update(10.5f, 20, 22);
-        assertEquals(11, history.previous());
+        assertEquals(10.5f, history.previous());
         history.update(9, 20, 23);
-        assertEquals(11, history.previous());
+        assertEquals(10.5f, history.previous());
     }
 
     @Test void unseenPlayersMaxHealthChangesAndTimeRewindsSnapWithoutOldFlashes() {

@@ -10,6 +10,7 @@ import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import org.joml.Quaternionf;
 
 public final class HeartRenderer {
@@ -32,10 +33,13 @@ public final class HeartRenderer {
                 true)) return;
         if (!self) {
             if (entity instanceof AbstractClientPlayer player) {
-                if (state.nameTag == null && (!HeartVisibility.needsNameCheck(state.distanceToCameraSq,
-                        HeartPlatform.nameRange(player), living.isDiscrete())
-                        || !names.fungus$canShowName(entity, HeartVisibility.namePolicyDistance(
-                                state.distanceToCameraSq, living.isDiscrete())))) return;
+                if (state.nameTag == null) {
+                    double nameRange = HeartPlatform.nameRange(player);
+                    if (nameRange == 0
+                            || !HeartVisibility.needsNameCheck(state.distanceToCameraSq, nameRange, living.isDiscrete())
+                            || !names.fungus$canShowName(entity, HeartVisibility.namePolicyDistance(
+                                    state.distanceToCameraSq, living.isDiscrete()))) return;
+                }
             } else if (!HeartEntityVisibility.allowed(living, client)) return;
         }
         float attributeMax = Math.max(1, HeartLayout.finiteHealth(living.getMaxHealth()));
@@ -47,8 +51,16 @@ public final class HeartRenderer {
         float max = Math.max(attributeMax, Math.max(health, history.previous()));
         HeartStyle style = HeartStyle.forEffects(living.hasEffect(MobEffects.POISON),
                 living.hasEffect(MobEffects.WITHER), living.isFullyFrozen());
+        float absorption = HeartLayout.finiteHealth(living.getAbsorptionAmount());
+        float absorptionCapacity = 0;
+        if (absorption > 0 && config.absorptionHeartLimit != HeartConfig.UNLIMITED_HEARTS) {
+            var attributes = living.getAttributes();
+            if (attributes != null && attributes.hasAttribute(Attributes.MAX_ABSORPTION)) {
+                absorptionCapacity = (float) living.getAttributeValue(Attributes.MAX_ABSORPTION);
+            }
+        }
         target.fungus$setHearts(new HeartFrame(health, max,
-                HeartLayout.finiteHealth(living.getAbsorptionAmount()), history.previous(),
+                absorption, absorptionCapacity, history.previous(),
                 living.tickCount, flashing, style, living.hasEffect(MobEffects.REGENERATION),
                 living instanceof AbstractClientPlayer && living.level().getLevelData().isHardcore(),
                 config.animations, config.scale, sprites.get(), config.normalHeartLimit,
@@ -71,7 +83,8 @@ public final class HeartRenderer {
         if (HeartPlatform.hasScore(state)) poses.translate(0, 9 * 1.15f * 0.025f, 0);
         HeartPlatform.rotate(poses, orientation);
         poses.scale(0.025f * frame.scale(), -0.025f * frame.scale(), 0.025f * frame.scale());
-        collector.submitCustomGeometry(poses, RenderTypes.text(HeartSprites.ATLAS), frame);
+        collector.submitCustomGeometry(poses, RenderTypes.text(HeartSprites.ATLAS),
+                frame.usesRows() ? (pose, vertices) -> frame.render(pose, vertices, HeartRowClip.current()) : frame);
         poses.popPose();
     }
 }

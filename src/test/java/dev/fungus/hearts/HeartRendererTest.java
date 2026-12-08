@@ -10,6 +10,8 @@ import net.minecraft.client.renderer.entity.state.EntityRenderState;
 import net.minecraft.server.Bootstrap;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.ai.attributes.AttributeMap;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.scores.PlayerTeam;
 import net.minecraft.world.scores.Team;
@@ -100,7 +102,7 @@ class HeartRendererTest {
             f.config.setEntityEnabled("minecraft:cow", true);
             f.extract(cow);
             assertNotNull(f.state.frame);
-            assertEquals(10, f.state.frame.normalCount());
+            assertEquals(10, f.state.frame.normalCount().intValueExact());
             assertEquals(HeartStyle.NORMAL.slot(false, true, false), f.state.frame.layer(6, 2));
             assertNull(f.state.nameTag);
             f.extract(zombie);
@@ -122,26 +124,46 @@ class HeartRendererTest {
             when(cow.getHealth()).thenReturn(1001f);
             when(cow.getAbsorptionAmount()).thenReturn(301f);
             f.extract(cow);
-            assertEquals(501, f.state.frame.normalCount());
-            assertEquals(151, f.state.frame.absorptionCount());
+            assertEquals(501, f.state.frame.normalCount().intValueExact());
+            assertEquals(151, f.state.frame.absorptionCount().intValueExact());
             f.config.normalHeartLimit = 5;
             f.config.absorptionHeartLimit = 3;
             f.extract(cow);
-            assertEquals(5, f.state.frame.normalCount());
-            assertEquals(3, f.state.frame.absorptionCount());
+            assertEquals(5, f.state.frame.normalCount().intValueExact());
+            assertEquals(3, f.state.frame.absorptionCount().intValueExact());
             f.config.normalHeartLimit = HeartConfig.UNLIMITED_HEARTS;
             f.extract(cow);
-            assertEquals(501, f.state.frame.normalCount());
-            assertEquals(3, f.state.frame.absorptionCount());
+            assertEquals(501, f.state.frame.normalCount().intValueExact());
+            assertEquals(3, f.state.frame.absorptionCount().intValueExact());
             f.config.normalHeartLimit = 5;
             f.config.absorptionHeartLimit = HeartConfig.UNLIMITED_HEARTS;
             f.extract(cow);
-            assertEquals(5, f.state.frame.normalCount());
-            assertEquals(151, f.state.frame.absorptionCount());
+            assertEquals(5, f.state.frame.normalCount().intValueExact());
+            assertEquals(151, f.state.frame.absorptionCount().intValueExact());
             f.config.normalHeartLimit = HeartConfig.UNLIMITED_HEARTS;
             f.extract(cow);
-            assertEquals(501, f.state.frame.normalCount());
-            assertEquals(151, f.state.frame.absorptionCount());
+            assertEquals(501, f.state.frame.normalCount().intValueExact());
+            assertEquals(151, f.state.frame.absorptionCount().intValueExact());
+        }
+    }
+
+    @Test void limitedAbsorptionUsesTheSyncedCapacityWithoutReinterpretingRemainingHp() throws Exception {
+        try (Fixture f = new Fixture()) {
+            AbstractClientPlayer player = f.player();
+            f.state.nameTag = net.minecraft.network.chat.Component.literal("Player");
+            f.config.absorptionHeartLimit = 2;
+            AttributeMap attributes = mock(AttributeMap.class);
+            when(player.getAttributes()).thenReturn(attributes);
+            when(attributes.hasAttribute(Attributes.MAX_ABSORPTION)).thenReturn(true);
+            when(player.getAttributeValue(Attributes.MAX_ABSORPTION)).thenReturn(8.0);
+            when(player.getAbsorptionAmount()).thenReturn(4f, 8f, 4f);
+            f.extract(player);
+            assertEquals(1, f.state.frame.absorptionCount().intValueExact());
+            f.extract(player);
+            assertEquals(2, f.state.frame.absorptionCount().intValueExact());
+            f.config.absorptionHeartLimit = HeartConfig.UNLIMITED_HEARTS;
+            f.extract(player);
+            assertEquals(2, f.state.frame.absorptionCount().intValueExact());
         }
     }
 
@@ -187,6 +209,20 @@ class HeartRendererTest {
         }
     }
 
+    @Test void zeroVanillaNameRangeCannotBeBypassedByCrouchingPast32Blocks() throws Exception {
+        try (Fixture f = new Fixture()) {
+            AbstractClientPlayer player = f.player();
+            f.config.distance = 128;
+            f.state.distanceToCameraSq = 40 * 40;
+            f.platform.when(() -> HeartPlatform.nameRange(player)).thenReturn(0.0);
+            for (boolean crouching : new boolean[] {false, true}) {
+                when(player.isDiscrete()).thenReturn(crouching);
+                f.extract(player);
+                assertNull(f.state.frame);
+            }
+            verifyNoInteractions(f.names);
+        }
+    }
     @Test void ownPlayerStillRequiresBothPlayerSelectionAndThirdPersonToggle() throws Exception {
         try (Fixture f = new Fixture()) {
             LocalPlayer player = mock(LocalPlayer.class, withSettings().extraInterfaces(EntityHistory.class));

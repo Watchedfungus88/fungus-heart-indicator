@@ -11,10 +11,8 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 
-public abstract class EntitySelectionScreen extends Screen {
-    private final Screen parent;
-    private final HeartConfig draft;
-    private final SettingsAutosave autosave;
+public abstract class EntitySelectionScreen extends SettingsScreen {
+    private static final int SHORT_HEIGHT = 90;
     private final EntitySelection selection;
     private final List<Button> rows = new ArrayList<>();
     private EditBox search;
@@ -24,27 +22,27 @@ public abstract class EntitySelectionScreen extends Screen {
 
     protected EntitySelectionScreen(Minecraft minecraft, Screen parent, HeartConfig draft,
                                     SettingsAutosave autosave, EntitySelection selection) {
-        super(minecraft, minecraft.font, text("entities"));
-        this.parent = parent;
-        this.draft = draft;
-        this.autosave = autosave;
+        super(minecraft, parent, draft, autosave, "entities");
         this.selection = selection;
-    }
-
-    protected static Component text(String key, Object... args) {
-        return Component.translatable("fungus_hearts." + key, args);
     }
 
     @Override
     protected void init() {
         rows.clear();
-        listWidth = Math.min(360, width - 40);
+        boolean compact = height < 160;
+        boolean sharedFooter = height < 120;
+        boolean shortScreen = height < SHORT_HEIGHT;
+        listWidth = Math.min(360, Math.max(20, width - (sharedFooter ? 16 : 40)));
         left = (width - listWidth) / 2;
-        listTop = 66;
-        int rowCount = Math.clamp((height - 140) / 24, 1, 12);
-        listBottom = listTop + rowCount * 24;
+        int searchY = shortScreen ? 11 : sharedFooter ? 14 : compact ? 17 : 38;
+        int footer = height - (shortScreen ? 22 : sharedFooter ? 32 : compact ? 58 : 70);
+        // On short screens the search and one row share the space above the footer.
+        int controlHeight = shortScreen ? Math.clamp((footer - searchY - 3) / 2, 12, 20) : 20;
+        listTop = shortScreen ? searchY + controlHeight + 2 : searchY + (sharedFooter ? 22 : compact ? 23 : 28);
+        int rowCount = Math.clamp((footer - listTop - 4) / 24, 1, 12);
+        listBottom = Math.min(footer, listTop + rowCount * 24);
         selection.pageSize(rowCount);
-        search = addRenderableWidget(new EditBox(font, left, 38, listWidth, 20, text("entity_search")));
+        search = addRenderableWidget(new EditBox(font, left, searchY, listWidth, controlHeight, text("entity_search")));
         search.setMaxLength(128);
         search.setHint(text("entity_search"));
         search.setValue(query);
@@ -56,17 +54,22 @@ public abstract class EntitySelectionScreen extends Screen {
         for (int i = 0; i < rowCount; i++) {
             int row = i;
             rows.add(addRenderableWidget(Button.builder(CommonComponents.EMPTY, button -> toggle(row))
-                    .bounds(left, listTop + i * 24, listWidth, 20).build()));
+                    .bounds(left, listTop + i * 24, listWidth, controlHeight).build()));
         }
-        int footer = height - 70;
+        int arrowWidth = sharedFooter ? 20 : 30;
+        int pagerWidth = sharedFooter ? listWidth * 2 / 3 : listWidth;
+        int pagerCenter = sharedFooter ? left + pagerWidth / 2 : width / 2;
+        int pageButtonOffset = Math.min(60, Math.max(arrowWidth / 2, (pagerWidth - arrowWidth - 4) / 2));
         previous = addRenderableWidget(Button.builder(Component.literal("<"), button -> changePage(-1))
-                .bounds(width / 2 - 75, footer, 30, 20).build());
+                .bounds(pagerCenter - pageButtonOffset - arrowWidth / 2, footer, arrowWidth, 20).build());
         previous.setTooltip(Tooltip.create(text("previous_page")));
         next = addRenderableWidget(Button.builder(Component.literal(">"), button -> changePage(1))
-                .bounds(width / 2 + 45, footer, 30, 20).build());
+                .bounds(pagerCenter + pageButtonOffset - arrowWidth / 2, footer, arrowWidth, 20).build());
         next.setTooltip(Tooltip.create(text("next_page")));
+        int backWidth = sharedFooter ? listWidth - pagerWidth - 4 : Math.min(200, listWidth);
         addRenderableWidget(Button.builder(CommonComponents.GUI_BACK, button -> onClose())
-                .bounds(width / 2 - 100, height - 40, 200, 20).build());
+                .bounds(sharedFooter ? left + listWidth - backWidth : width / 2 - backWidth / 2,
+                        sharedFooter ? footer : height - (compact ? 34 : 40), backWidth, 20).build());
         refreshRows();
         setInitialFocus(search);
     }
@@ -76,7 +79,7 @@ public abstract class EntitySelectionScreen extends Screen {
         if (row >= choices.size()) return;
         String id = choices.get(row).id();
         draft.setEntityEnabled(id, !draft.entityEnabled(id));
-        autosave.changed(now());
+        changed();
         refreshRows();
     }
 
@@ -110,20 +113,10 @@ public abstract class EntitySelectionScreen extends Screen {
         return super.mouseScrolled(x, y, horizontal, vertical);
     }
 
-    @Override public void tick() { autosave.tick(now()); }
-
-    @Override public void onClose() {
-        if (autosave.flush()) minecraft.setScreenAndShow(parent);
-    }
-
-    @Override public void removed() {
-        autosave.flush();
-        super.removed();
-    }
-
     protected Component pageLabel() { return Component.literal((selection.page() + 1) + " / " + selection.pages()); }
-    protected int pageLabelX() { return width / 2; }
+    protected int pageLabelX() { return (previous.getRight() + next.getX()) / 2; }
+    protected int pageLabelY() { return previous.getY() + 6; }
+    protected int titleY() { return height < SHORT_HEIGHT ? 1 : height < 160 ? 4 : 16; }
+    protected int noMatchesY() { return listTop + 4; }
     protected boolean noMatches() { return selection.matches() == 0; }
-    protected boolean saveFailed() { return autosave.failed(); }
-    private static long now() { return System.nanoTime() / 1_000_000; }
 }
